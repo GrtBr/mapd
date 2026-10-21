@@ -794,6 +794,8 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 			}
 		}
 
+		candidates = preferStraightOnSharedRoute(candidates, ref, matchNode, matchBearingNode)
+
 		if len(candidates) > 0 {
 			bestWay := selectBestCandidate(candidates, w.Context())
 			isForward := bestWay.IsForwardFrom(matchNode)
@@ -842,6 +844,60 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 	}
 
 	return NextWayResult{StartPosition: matchNode}, nil
+}
+
+const (
+	SHARED_ROUTE_STRAIGHT_DEG = 30.0 // a candidate within this of straight on "continues" the road
+	SHARED_ROUTE_SHARP_DEG    = 60.0 // turns sharper than this are dropped when a straight option exists
+)
+
+// turnDeg is the heading change at matchNode from (bearingNode -> matchNode) to
+// way's first segment leaving matchNode: 0 is straight on, 180 is a U-turn.
+func turnDeg(bearingNode, matchNode m.Position, way Way) float64 {
+	nodes := way.Nodes()
+	next := nodes[1]
+	if !matchNode.Equals(nodes[0]) {
+		next = nodes[len(nodes)-2]
+	}
+	in := bearingNode.VectorTo(matchNode)
+	out := matchNode.VectorTo(next)
+	d := math.Abs(in.Bearing()-out.Bearing()) * 180 / math.Pi
+	if d > 180 {
+		d = 360 - d
+	}
+	return d
+}
+
+// preferStraightOnSharedRoute: where the current way or a candidate carries
+// several routes ("N2;R43"), the partial-ref match also accepts each route's own
+// way, and isValidConnection's circumradius test passes a 90 deg turn when the
+// nodes are ~12 m apart. On a tie the first way in the tile wins, so the
+// prediction could turn off onto the side route and its stop node (FINDINGS
+// §76). If any candidate carries on straight, drop the sharp turns off a
+// shared-route road; with no straight option, leave the candidates alone.
+func preferStraightOnSharedRoute(candidates []Way, curRef string, matchNode, bearingNode m.Position) []Way {
+	if len(candidates) < 2 {
+		return candidates
+	}
+	straight := false
+	for _, c := range candidates {
+		if turnDeg(bearingNode, matchNode, c) <= SHARED_ROUTE_STRAIGHT_DEG {
+			straight = true
+			break
+		}
+	}
+	if !straight {
+		return candidates
+	}
+	kept := []Way{}
+	for _, c := range candidates {
+		multi := strings.Contains(curRef, ";") || strings.Contains(c.WayRef(), ";")
+		if multi && turnDeg(bearingNode, matchNode, c) > SHARED_ROUTE_SHARP_DEG {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	return kept
 }
 
 func selectBestCandidate(candidates []Way, context RoadContext) Way {

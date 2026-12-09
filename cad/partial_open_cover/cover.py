@@ -21,8 +21,8 @@ DEPTH = SLOPE_D + TOP_D  # 63
 LIP = 20.0         # rear lip hanging down from the top
 TOP_W = 430.0      # top length (left edge -> start of right slope)
 BOT_W = 520.0      # overall bottom width (90 + 430)
-LEFT_OPEN_H = 70.0 # left side open from the bottom up to this height
-LEFT_OPEN_W = 90.0 # left front corner cut away this far along the bottom
+LEFT_OPEN_H = 70.0 # left end: closed (curved corner wall) up to this height, open above
+LEFT_OPEN_W = 90.0 # curved bottom-left corner runs this far along the bottom
 SEG = 48           # arc resolution
 
 
@@ -86,8 +86,8 @@ slope_k = (BOT_W - TOP_W) / H                     # dx per dz of the right wall
 xr = lambda z: BOT_W - slope_k * z - T * math.hypot(1, slope_k) - 0.01
 front_in = unary_union([
     front.buffer(-T, join_style=2),
-    box(-50, -50, LEFT_OPEN_W + 1, LEFT_OPEN_H),                   # left side opening
-    Polygon([(-50, -50), (-50, T + 0.5), (xr(T + 0.5), T + 0.5), (xr(-50), -50)]),  # open bottom
+    box(-50, LEFT_OPEN_H, 50, 300),                                # left end open above 70
+    Polygon([(LEFT_OPEN_W, -50), (LEFT_OPEN_W, T + 0.5), (xr(T + 0.5), T + 0.5), (xr(-50), -50)]),  # open bottom
 ])
 
 # ---------- side profile (y,z) ----------

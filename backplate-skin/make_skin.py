@@ -38,10 +38,9 @@ from shapely.ops import unary_union
 # PARAMETERS (from the hand-drawn dimension sketch)
 # --------------------------------------------------------------------------
 W_TOP = 1365.0          # overall width at the top
-W_BOTTOM = 1215.0       # width along the floor (right-aligned)
 H = 280.0               # overall height
 NOTCH_H = 15.0          # height of the step at the bottom-left
-NOTCH_W = W_TOP - W_BOTTOM   # = 150, derived so both widths hold
+NOTCH_W = 30.0          # width of the step at the bottom-left
 
 OPEN_Y0 = 30.0          # bottom rail
 OPEN_Y1 = H - 30.0      # top rail -> openings are 220 tall

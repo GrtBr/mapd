@@ -48,7 +48,7 @@ for r in range(rows):
         # label on the rail (top or bottom) part of the piece
         y = ms.H - 15 if r == rows - 1 else 15
         xmin, _, xmax, _ = big.bounds
-        x = (max(xmin, 150 if y == 15 else 0) + xmax) / 2
+        x = (max(xmin, ms.NOTCH_W if y == 15 else 0) + xmax) / 2
         ax.text(x, y, f"R{rows - r}C{c + 1}", color="white", ha="center", va="center", fontsize=9,
                 fontweight="bold", bbox=dict(fc="#d9472b", ec="none", pad=1.5))
 for (x, w) in ms.OPENINGS:

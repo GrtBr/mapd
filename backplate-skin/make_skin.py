@@ -16,7 +16,7 @@ Every dimension is in millimetres and sits in the PARAMETERS block below, or can
 be overridden on the command line, e.g.:
 
     python3 make_skin.py --bed 256 256 --thickness 2.0 --cell 4
-    python3 make_skin.py --bed 350 320            # bigger printer, fewer pieces
+    python3 make_skin.py --bed 256 256            # smaller printer, more pieces
     python3 make_skin.py --lip 6                  # add a return lip into the openings
 
 Coordinates (front view): x = left -> right, y = floor -> top, origin at the
@@ -53,10 +53,10 @@ LAYER = 0.2
 def parse():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--bed", nargs=2, type=float, default=[256, 256],
-                   metavar=("X", "Y"), help="printer bed size (default 256 256)")
-    p.add_argument("--margin", type=float, default=6,
-                   help="keep pieces this far inside the bed edge (default 6)")
+    p.add_argument("--bed", nargs=2, type=float, default=[350, 350],
+                   metavar=("X", "Y"), help="printer bed size (default 350 350, Creality K2 Plus)")
+    p.add_argument("--margin", type=float, default=3,
+                   help="keep pieces this far inside the bed edge (default 3)")
     p.add_argument("--thickness", type=float, default=2.0, help="skin thickness (default 2.0)")
     p.add_argument("--cell", type=float, default=4.0,
                    help="twill tow width; each visible float is 2 cells long (default 4)")
@@ -135,15 +135,18 @@ def twill(bounds, cell):
 # --------------------------------------------------------------------------
 # splitting
 # --------------------------------------------------------------------------
-def choose_cuts(length, reach, preferred):
-    """Greedy cut positions so no span exceeds `reach`, landing on a preferred
-    position (stile centre) whenever one is in the far half of the reach."""
-    cuts, pos = [], 0.0
-    while length - pos > reach:
-        cand = [c for c in preferred if pos + reach * 0.5 < c <= pos + reach]
-        nxt = max(cand) if cand else pos + reach
-        cuts.append(nxt)
-        pos = nxt
+def choose_cuts(length, reach, preferred, snap=40.0):
+    """Fewest pieces that fit, evenly spaced; a cut snaps to a preferred position
+    (stile centre) when one is within `snap` mm and the pieces still fit."""
+    n = max(1, math.ceil(length / reach))
+    cuts = []
+    for k in range(1, n):
+        ideal = length * k / n
+        near = [c for c in preferred if abs(c - ideal) <= snap]
+        cuts.append(min(near, key=lambda c: abs(c - ideal)) if near else ideal)
+    spans = np.diff([0.0] + cuts + [length])
+    if spans.max() > reach:   # snapping broke the fit: fall back to even cuts
+        cuts = [length * k / n for k in range(1, n)]
     return cuts
 
 

@@ -10,10 +10,10 @@ from shapely.geometry import box
 from shapely.ops import unary_union
 import make_skin as ms
 
-bed = [float(v) for v in sys.argv[1:3]] if len(sys.argv) >= 3 else [256, 256]
+bed = [float(v) for v in sys.argv[1:3]] if len(sys.argv) >= 3 else [350, 350]
 cellsz = 4.0
 skin = ms.outline().difference(unary_union(ms.opening_polys()))
-xcuts, ycuts = ms.layout(*bed, 6)
+xcuts, ycuts = ms.layout(*bed, 3)
 xs = [-10] + xcuts + [ms.W_TOP + 10]; ys = [-10] + ycuts + [ms.H + 10]
 
 fig, ax = plt.subplots(figsize=(20, 5.2), dpi=110)

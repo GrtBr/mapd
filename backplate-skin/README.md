@@ -8,13 +8,12 @@ A 2 mm 3D printed skin that glues over the drawer backplate. The visible face ha
 
 | | mm |
 |---|---|
-| Overall | 1365 wide, 280 high |
+| Overall | 1365 wide at top, 1335 along the floor, 280 high |
 | Bottom-left notch | 30 wide × 15 high |
 | Rails | 30 top, 30 bottom → openings are 220 high |
 | Across | 70 · **385** · 50 · **347** · 155 · **347** · 10 (= 1364, so 1365 checks out) |
 
 Measure the following before you print. Change them in the `PARAMETERS` block of `make_skin.py` if they're off:
-- With a 30 mm notch the bottom edge is 1335 long, not the 1215 written on the sketch.
 - All three openings are assumed to be the same height (220). In the sketch the left one is drawn slightly lower.
 
 ## Files

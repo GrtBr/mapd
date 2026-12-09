@@ -26,7 +26,7 @@ The STLs are already **flipped face-down** and mirrored correctly for that, so t
 
 **Two-colour with the CFS, recommended** (Creality Print)
 1. Select both files of a piece and drag them in together. Answer **Yes** to "load as a single object with multiple parts".
-   Print one piece per plate; at 341 mm the pieces only just fit the 350 bed, so skip the brim and the purge tower if your slicer will let you place it, or put the tower in a corner left free by the openings.
+   Print one piece per plate. Each piece is 341 × 280 mm, so turn the brim off and put the CFS prime tower in the ~65 mm strip left free along one side of the bed.
 2. `_base` → **matte black** (CFS slot 1). `_weave` → **dark grey / charcoal** (CFS slot 2), or silk black for a subtle look.
 3. The weave is only the first 0.4 mm (2 layers), so colour changes and purge only happen on those layers.
 4. Use a smooth PEI or glass plate for a gloss "resin" face, or the textured plate for a satin finish. Use a 0.2 mm layer height so the chamfers come out as modelled.

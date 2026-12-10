@@ -1,10 +1,15 @@
 """Partially-open cover, generated from hand sketches (front / left / right views).
 
 Axes: X = width (left -> right), Y = depth (front face y=0 -> back y=63), Z = height.
-Run:  python3 cover.py          ->  cover.stl        (solid cover)
-      python3 cover.py --frame  ->  cover_frame.stl  (skeleton for test fitting:
-                                     panels opened up, FRAME_W rim kept on every
-                                     edge, bend and corner)
+
+Run:
+  python3 cover.py           -> cover.stl  (the cover itself)
+  python3 cover.py --frame   -> skeleton test-fit frame, print-ready for a Creality K2 Plus:
+        cover_frame.stl            assembled frame (for viewing)
+        cover_frame_left.stl       left half,  front face down, print orientation
+        cover_frame_right.stl      right half, front face down, print orientation
+        cover_frame_joiner.stl     sleeve that joins the halves, standing on end
+        cover_frame_plate_k2plus.stl  all three parts laid out on one 350 x 350 plate
 """
 import math
 import sys
@@ -12,26 +17,39 @@ import numpy as np
 import manifold3d as m3d
 import trimesh
 from shapely.geometry import Polygon, box
+from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-# ---------------- parameters (mm) ----------------
-T = 2.0            # wall thickness
-FRONT_H = 90.0     # vertical front face height
-RISE = 40.0        # height gained by the sloped front-top (not dimensioned in sketch)
-H = FRONT_H + RISE # height at the right end of the top (130)
-H_LEFT = 145.0     # height at the left end; top slopes down to H at x = TOP_W
-BLEND = 20.0       # zone above the front face that stretches to make the slope
-SLOPE_D = 45.0     # horizontal depth of the slope
-TOP_D = 18.0       # flat top depth
-DEPTH = SLOPE_D + TOP_D  # 63
-LIP = 20.0         # rear lip hanging down from the top
-TOP_W = 430.0      # top length (left edge -> start of right slope)
-BOT_W = 520.0      # overall bottom width (90 + 430)
-LEFT_OPEN_H = 70.0 # left end: closed (curved corner wall) up to this height, open above
-LEFT_OPEN_W = 90.0 # curved bottom-left corner runs this far along the bottom
-SEG = 48           # arc resolution
-FRAME_W = 10.0     # rim width left around each window in the skeleton
 FRAME = "--frame" in sys.argv
+
+# ---------------- parameters (mm) ----------------
+T = 2.0              # wall thickness
+H = 130.0            # height at the right end of the top (x = TOP_W)
+H_LEFT = 145.0       # height at the left end; top slopes down to H at x = TOP_W
+SLOPE_DEG = 40.0     # sloped front-top angle from horizontal as installed = overhang angle
+                     # from vertical when printed front-face-down (<= 45 needs no support)
+SLOPE_D = 45.0       # horizontal depth of the slope
+TOP_D = 18.0         # flat top depth
+DEPTH = SLOPE_D + TOP_D  # 63
+LIP = 20.0           # rear lip hanging down from the top
+RISE = SLOPE_D * math.tan(math.radians(SLOPE_DEG))  # 37.8 mm
+FRONT_H = H - RISE   # vertical front face height at the right end (92.2); grows to 107.2 at the left
+TOP_W = 430.0        # top length (left edge -> start of right slope)
+BOT_W = 520.0        # overall bottom width (90 + 430)
+LEFT_OPEN_H = 70.0   # left end: closed (curved corner wall) up to this height, open above
+LEFT_OPEN_W = 90.0   # curved bottom-left corner runs this far along the bottom
+BEND_R = 6.0 if FRAME else 18.0  # front-face -> slope bend (small on the frame: it sits on the bed)
+SEG = 48             # arc resolution
+
+# frame / printing
+FRAME_W = 10.0       # rim width around windows
+RIB = 8.0            # rib between slope windows (keeps every bridge < 40 mm)
+MAX_WIN = 38.0       # widest slope window = longest bridge
+SPLIT_X = 259.0      # halves split here (each ~259 mm, fits the 350 mm K2 Plus bed)
+JOINT = 20.0         # solid rib across the split; the joiner sleeve sits here
+FIN = 1.2            # snap-off fin thickness under the lip
+FIN_GAP = 0.3        # air gap between fin and lip (like a support z-gap)
+FIT = 0.2            # joiner clearance
 
 
 def fillet_polygon(pts, radii, seg=SEG):
@@ -59,87 +77,151 @@ def fillet_polygon(pts, radii, seg=SEG):
 
 
 def to_cs(poly):
-    from shapely.geometry.polygon import orient
     polys = [poly] if poly.geom_type == "Polygon" else list(poly.geoms)
-    polys = [orient(p, 1.0) for p in polys]
     loops = []
     for p in polys:
+        p = orient(p, 1.0)
         loops.append(list(p.exterior.coords)[:-1])
         loops += [list(r.coords)[:-1] for r in p.interiors]
     return m3d.CrossSection(loops)
 
 
 def prism_front(poly, lo=-50.0, hi=150.0):
-    """2D (x,z) outline extruded along +Y from y=lo to y=hi."""
+    """2D (x,z) outline extruded along Y from y=lo to y=hi."""
     s = m3d.Manifold.extrude(to_cs(poly), hi - lo).translate((0, 0, -hi))
-    # (u,v,w) -> (x=u, y=-w, z=v)
-    return s.transform([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]])
+    return s.transform([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]])   # (u,v,w)->(u,-w,v)
 
 
 def prism_side(poly, lo=-50.0, hi=600.0):
-    """2D (y,z) profile extruded along +X from x=lo to x=hi."""
+    """2D (y,z) profile extruded along X from x=lo to x=hi."""
     s = m3d.Manifold.extrude(to_cs(poly), hi - lo).translate((0, 0, lo))
-    # (u,v,w) -> (x=w, y=u, z=v)
-    return s.transform([[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0]])
+    return s.transform([[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0]])    # (u,v,w)->(w,u,v)
+
+
+def lift(v):
+    """Slope the top along the length: lift everything above the front face by
+    d(x) = (H_LEFT - H)(1 - x/TOP_W), stretching only the flat front face (z 72..82),
+    so the slope angle, top, lip and right end are unchanged."""
+    x, z = v[0], v[2]
+    d = (H_LEFT - H) * max(0.0, 1.0 - x / TOP_W)
+    s = min(max((z - 72.0) / 10.0, 0.0), 1.0)
+    return (v[0], v[1], z + d * s)
+
+
+def finish(man):
+    return man.refine_to_length(8.0).warp(lift)
+
+
+def export(man, name):
+    mesh = man.to_mesh()
+    tm = trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts))
+    tm.export(name)
+    print(f"{name:32s} watertight={tm.is_watertight}  vol={tm.volume/1000:6.1f} cm3  "
+          f"size={np.round(tm.extents, 1).tolist()}")
+    return tm
 
 
 # ---------- front view outline (x,z) ----------
 ell = [(LEFT_OPEN_W + LEFT_OPEN_W * math.cos(a), LEFT_OPEN_H + LEFT_OPEN_H * math.sin(a))
        for a in np.linspace(math.pi, 1.5 * math.pi, 64)]           # (0,70) -> (90,0)
-front_pts = ell + [(BOT_W, 0.0), (TOP_W, H), (0.0, H)]
-front_r = [0] * len(ell) + [2, 30, 6]
-front = fillet_polygon(front_pts, front_r)
+front = fillet_polygon(ell + [(BOT_W, 0.0), (TOP_W, H), (0.0, H)], [0] * len(ell) + [2, 30, 6])
 
 slope_k = (BOT_W - TOP_W) / H                     # dx per dz of the right wall
 xr = lambda z: BOT_W - slope_k * z - T * math.hypot(1, slope_k) - 0.01
 front_in = unary_union([
     front.buffer(-T, join_style=2),
     box(-50, LEFT_OPEN_H, 50, 300),                                # left end open above 70
-    Polygon([(LEFT_OPEN_W, -50), (LEFT_OPEN_W, T + 0.5), (xr(T + 0.5), T + 0.5), (xr(-50), -50)]),  # open bottom
+    Polygon([(LEFT_OPEN_W, -50), (LEFT_OPEN_W, T + 0.5), (xr(T + 0.5), T + 0.5), (xr(-50), -50)]),
 ])
 
 # ---------- side profile (y,z) ----------
-side_pts = [(0, 0), (0, FRONT_H), (SLOPE_D, H), (DEPTH, H), (DEPTH, 0)]
-side = fillet_polygon(side_pts, [0, 18, 6, 3, 0])
+side = fillet_polygon([(0, 0), (0, FRONT_H), (SLOPE_D, H), (DEPTH, H), (DEPTH, 0)],
+                      [0, BEND_R, 6, 3, 0])
 side_in = unary_union([
     side.buffer(-T, join_style=2),
     box(DEPTH - T, -50, 200, H - LIP),                             # open back below the lip
     box(T, -50, 200, T + 0.5),                                     # open bottom
 ])
 
-body = prism_front(front) ^ prism_side(side)
-cavity = prism_front(front_in) ^ prism_side(side_in)
-shell = body - cavity
+shell = (prism_front(front) ^ prism_side(side)) - (prism_front(front_in) ^ prism_side(side_in))
 
-if FRAME:
-    W = FRAME_W
-    # front face window: inset from the outline, stops W below the front bend
-    bend_lo = FRONT_H - 18 / math.tan((math.pi - math.atan2(RISE, SLOPE_D)) / 2)
-    fw = front.buffer(-W, join_style=2).intersection(box(-50, W, 600, bend_lo - W))
-    win = prism_front(fw, -5, 10)
-    # slope window: band around the sloped face, kept W clear of both bends
-    p0 = np.array([0, FRONT_H]); p1 = np.array([SLOPE_D, H])
-    L = np.linalg.norm(p1 - p0); u = (p1 - p0) / L; nrm = np.array([-u[1], u[0]])
-    a, b = 7 + W, L - 3 - W
-    band = Polygon([p0 + u * a - nrm * 5, p0 + u * b - nrm * 5, p0 + u * b + nrm * 5, p0 + u * a + nrm * 5])
-    win = win + prism_side(band, W, TOP_W - 30 - W)
-    # right wall window: profile inset by W, only in a strip around the slanted wall
-    strip = Polygon([(xr(-5) - 8, -5), (xr(-5) + 12, -5), (xr(H - 35) + 12, H - 35), (xr(H - 35) - 8, H - 35)])
-    win = win + (prism_side(side.buffer(-W, join_style=2)) ^ prism_front(strip))
-    shell = shell - win
+if not FRAME:
+    export(finish(shell), "cover.stl")
+    sys.exit()
 
-# Slope the top along the length: lift everything above the front face by
-# d(x) = (H_LEFT - H) * (1 - x / TOP_W), blending in over BLEND mm above FRONT_H
-# so the 90 mm front face, the lip length and the right end stay unchanged.
-def lift(v):
-    x, z = v[0], v[2]
-    d = (H_LEFT - H) * max(0.0, 1.0 - x / TOP_W)
-    s = min(max((z - FRONT_H) / BLEND, 0.0), 1.0)
-    return (v[0], v[1], z + d * s)
-shell = shell.refine_to_length(8.0).warp(lift)
+# ================= skeleton frame =================
+W = FRAME_W
+p0 = np.array([0.0, FRONT_H]); p1 = np.array([SLOPE_D, H])
+L = np.linalg.norm(p1 - p0); u = (p1 - p0) / L
+n_out = np.array([-u[1], u[0]]); n_in = -n_out
+bend_t = BEND_R / math.tan(math.radians(90 + SLOPE_DEG) / 2)      # tangent length of front bend
+top_t = 6 / math.tan(math.radians(180 - SLOPE_DEG) / 2)
 
-mesh = shell.to_mesh()
-tm = trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts))
-tm.export("cover_frame.stl" if FRAME else "cover.stl")
-print("watertight:", tm.is_watertight, "volume cm3: %.1f" % (tm.volume / 1000),
-      "bbox:", np.round(tm.bounds, 2).tolist())
+# x-intervals of the slope windows: left of the joint and right of it, ribs between
+def spans(a, b):
+    n = math.ceil((b - a + RIB) / (MAX_WIN + RIB))
+    w = (b - a - (n - 1) * RIB) / n
+    return [(a + i * (w + RIB), a + i * (w + RIB) + w) for i in range(n)]
+
+win_x = spans(W, SPLIT_X - JOINT / 2) + spans(SPLIT_X + JOINT / 2, TOP_W - 30 - W)
+rib_x = [(win_x[i][1] + win_x[i + 1][0]) / 2 for i in range(len(win_x) - 1)
+         if abs((win_x[i][1] + win_x[i + 1][0]) / 2 - SPLIT_X) > 1]
+
+# 1) front face window (lies on the bed when printing, so any span is fine), split at the joint
+fw = front.buffer(-W, join_style=2).intersection(box(-50, W, 600, FRONT_H - bend_t - W))
+fw = fw.difference(box(SPLIT_X - JOINT / 2, -50, SPLIT_X + JOINT / 2, 300))
+win = prism_front(fw, -5, 10)
+
+# 2) slope windows: band on the sloped face, W clear of both bends, ribbed so bridges < MAX_WIN
+a, b = bend_t + W, L - top_t - W
+band = Polygon([p0 + u * a - n_out * 5, p0 + u * b - n_out * 5,
+                p0 + u * b + n_out * 5, p0 + u * a + n_out * 5])
+for x0, x1 in win_x:
+    win = win + prism_side(band, x0, x1)
+
+# 3) right wall window: pointed (45 deg) towards the back, so it needs no bridge when printed
+#    front-down. In-plane distance along the slanted wall = z * sec(wall angle).
+sec = math.hypot(1, slope_k)
+y_lo, y_hi, zc = W, DEPTH - W, 50.0
+dz = (y_hi - y_lo) / sec
+gable = Polygon([(y_lo, zc - dz), (y_hi, zc), (y_lo, zc + dz)])
+strip = Polygon([(xr(-5) - 8, -5), (xr(-5) + 12, -5), (xr(H - 35) + 12, H - 35), (xr(H - 35) - 8, H - 35)])
+win = win + (prism_side(side.buffer(-W, join_style=2).intersection(gable)) ^ prism_front(strip))
+
+frame = shell - win
+
+# 4) snap-off fins under the lip, standing on the slope ribs (lip is a ceiling when front-down)
+inner_slope = Polygon([p0 + n_in * (T - 0.6) - u * 50, p1 + n_in * (T - 0.6) + u * 50,
+                       p1 + n_in * 200 + u * 50, p0 + n_in * 200 - u * 50])
+fin2d = box(0, H - LIP + 1, DEPTH - T - FIN_GAP, H - 5).intersection(inner_slope)
+fins = [prism_side(fin2d, xc - FIN / 2, xc + FIN / 2) for xc in rib_x]
+frame = frame + m3d.Manifold.batch_boolean(fins, m3d.OpType.Add)
+
+# 5) joiner sleeve: fits inside front face / slope / top at the joint rib
+sleeve2d = side.buffer(-T - FIT, join_style=1).difference(side.buffer(-2 * T - FIT, join_style=1))
+sleeve2d = sleeve2d.intersection(box(-1, 15, DEPTH - 8, H + 1))
+joiner = prism_side(sleeve2d, SPLIT_X - JOINT / 2 + 0.5, SPLIT_X + JOINT / 2 - 0.5)
+
+frame = finish(frame)
+joiner = finish(joiner)
+export(frame, "cover_frame.stl")
+
+# ---------- print layout (K2 Plus, 350 x 350) ----------
+FRONT_DOWN = [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]]  # (x,y,z) -> (x, -z, y): front face on bed
+ON_END = [[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]]       # (x,y,z) -> (y, z, x): joiner standing
+def to_bed(man, at=(0, 0)):
+    b = man.bounding_box()
+    return man.translate((at[0] - b[0], at[1] - b[1], -b[2]))
+
+left = to_bed(frame.trim_by_plane((-1, 0, 0), -SPLIT_X).transform(FRONT_DOWN))
+right = to_bed(frame.trim_by_plane((1, 0, 0), SPLIT_X).transform(FRONT_DOWN))
+jn = to_bed(joiner.transform(ON_END))
+export(left, "cover_frame_left.stl")
+export(right, "cover_frame_right.stl")
+export(jn, "cover_frame_joiner.stl")
+
+lb, rb, jb = left.bounding_box(), right.bounding_box(), jn.bounding_box()
+plate = (to_bed(left, (10, 10)) + to_bed(right, (10, 10 + (lb[4] - lb[1]) + 10))
+         + to_bed(jn, (10 + max(lb[3] - lb[0], rb[3] - rb[0]) + 10, 10)))
+pt = export(plate, "cover_frame_plate_k2plus.stl")
+assert pt.bounds[1][0] <= 350 and pt.bounds[1][1] <= 350 and pt.bounds[1][2] <= 350, "does not fit K2 Plus"

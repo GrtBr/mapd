@@ -41,6 +41,8 @@ BOT_W = 570.0        # overall length at the bottom (90 + 480)
 LEFT_OPEN_H = 70.0   # left end: closed (curved corner wall) up to this height, open above
 LEFT_OPEN_W = 90.0   # curved bottom-left corner runs this far along the bottom
 END_CAP_DROP = 13.0  # left end closed from this far below the front-face top, up to the top
+STEP_H = 5.0         # step cut along the bottom of the right wall (behind the bottom lip)
+GUSSET = 13.0        # lip shoulder-support (gusset) leg length, 45 deg
 CURVE_D = 30.0       # curved bottom-left corner wall only reaches this far back from the front
 BOT_LIP = 20.0       # inward lip along the bottom edge of the front face
 BEND_R = 6.0 if FRAME else 18.0  # front-face -> slope bend (small on the frame: it sits on the bed)
@@ -152,6 +154,25 @@ shell = (prism_front(front) ^ prism_side(side)) - (prism_front(front_in) ^ prism
 # curved bottom-left corner wall: keep only the front CURVE_D mm of it
 shell = shell - m3d.Manifold.cube((LEFT_OPEN_W + 1, 200, LEFT_OPEN_H + 1)).translate((-1, CURVE_D, -1))
 
+# x-intervals of the slope windows (frame): left of the joint and right of it, ribs between.
+# Also used to place the lip gussets (at window centres, clear of the frame's snap-off fins).
+def spans(a, b):
+    n = math.ceil((b - a + RIB) / (MAX_WIN + RIB))
+    w = (b - a - (n - 1) * RIB) / n
+    return [(a + i * (w + RIB), a + i * (w + RIB) + w) for i in range(n)]
+
+win_x = spans(FRAME_W, SPLIT_X - JOINT / 2) + spans(SPLIT_X + JOINT / 2, TOP_W - 30 - FRAME_W)
+
+# right wall: 5 mm step cut along its bottom edge, behind the bottom lip (inner corner rounded)
+step2d = fillet_polygon([(BOT_LIP, -5), (200, -5), (200, STEP_H), (BOT_LIP, STEP_H)], [0, 0, 0, 3])
+shell = shell - prism_side(step2d, TOP_W, BOT_W + 50)
+
+# shoulder supports: 45 deg gussets in the corner between the flat top and the rear lip
+g = GUSSET
+gus2d = Polygon([(DEPTH - T + 0.5, H - T + 0.5), (DEPTH - T - g, H - T + 0.5), (DEPTH - T + 0.5, H - T - g)])
+shell = shell + m3d.Manifold.batch_boolean(
+    [prism_side(gus2d, (a + b) / 2 - T / 2, (a + b) / 2 + T / 2) for a, b in win_x], m3d.OpType.Add)
+
 if not FRAME:
     export(finish(shell), "cover.stl")
     sys.exit()
@@ -164,13 +185,6 @@ n_out = np.array([-u[1], u[0]]); n_in = -n_out
 bend_t = BEND_R / math.tan(math.radians(90 + SLOPE_DEG) / 2)      # tangent length of front bend
 top_t = 6 / math.tan(math.radians(180 - SLOPE_DEG) / 2)
 
-# x-intervals of the slope windows: left of the joint and right of it, ribs between
-def spans(a, b):
-    n = math.ceil((b - a + RIB) / (MAX_WIN + RIB))
-    w = (b - a - (n - 1) * RIB) / n
-    return [(a + i * (w + RIB), a + i * (w + RIB) + w) for i in range(n)]
-
-win_x = spans(W, SPLIT_X - JOINT / 2) + spans(SPLIT_X + JOINT / 2, TOP_W - 30 - W)
 rib_x = [(win_x[i][1] + win_x[i + 1][0]) / 2 for i in range(len(win_x) - 1)
          if abs((win_x[i][1] + win_x[i + 1][0]) / 2 - SPLIT_X) > 1]
 

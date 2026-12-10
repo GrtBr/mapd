@@ -9,7 +9,8 @@ Run:
         cover_frame_left.stl       left half,  front face down, print orientation
         cover_frame_right.stl      right half, front face down, print orientation
         cover_frame_joiner.stl     sleeve that joins the halves, standing on end
-        cover_frame_plate_k2plus.stl  all three parts laid out on one 350 x 350 plate
+        cover_frame_plate1_left_k2plus.stl   plate 1: left half + joiner (350 x 350)
+        cover_frame_plate2_right_k2plus.stl  plate 2: right half
 """
 import math
 import sys
@@ -24,8 +25,9 @@ FRAME = "--frame" in sys.argv
 
 # ---------------- parameters (mm) ----------------
 T = 2.0              # wall thickness
-H = 130.0            # height at the right end of the top (x = TOP_W)
-H_LEFT = 145.0       # height at the left end; top slopes down to H at x = TOP_W
+LIFT = 50.0          # extra height added after the first test fit (opens the left gap by 50)
+H = 130.0 + LIFT     # height at the right end of the top (x = TOP_W)
+H_LEFT = 145.0 + LIFT  # height at the left end; top slopes down to H at x = TOP_W
 SLOPE_DEG = 40.0     # sloped front-top angle from horizontal as installed = overhang angle
                      # from vertical when printed front-face-down (<= 45 needs no support)
 SLOPE_D = 45.0       # horizontal depth of the slope
@@ -33,11 +35,13 @@ TOP_D = 18.0         # flat top depth
 DEPTH = SLOPE_D + TOP_D  # 63
 LIP = 20.0           # rear lip hanging down from the top
 RISE = SLOPE_D * math.tan(math.radians(SLOPE_DEG))  # 37.8 mm
-FRONT_H = H - RISE   # vertical front face height at the right end (92.2); grows to 107.2 at the left
-TOP_W = 430.0        # top length (left edge -> start of right slope)
-BOT_W = 520.0        # overall bottom width (90 + 430)
+FRONT_H = H - RISE   # vertical front face height at the right end (142.2); grows to 157.2 at the left
+TOP_W = 480.0        # top length (left edge -> start of right slope)
+BOT_W = 570.0        # overall length at the bottom (90 + 480)
 LEFT_OPEN_H = 70.0   # left end: closed (curved corner wall) up to this height, open above
 LEFT_OPEN_W = 90.0   # curved bottom-left corner runs this far along the bottom
+CURVE_D = 30.0       # curved bottom-left corner wall only reaches this far back from the front
+BOT_LIP = 20.0       # inward lip along the bottom edge of the front face
 BEND_R = 6.0 if FRAME else 18.0  # front-face -> slope bend (small on the frame: it sits on the bed)
 SEG = 48             # arc resolution
 
@@ -45,7 +49,7 @@ SEG = 48             # arc resolution
 FRAME_W = 10.0       # rim width around windows
 RIB = 8.0            # rib between slope windows (keeps every bridge < 40 mm)
 MAX_WIN = 38.0       # widest slope window = longest bridge
-SPLIT_X = 259.0      # halves split here (each ~259 mm, fits the 350 mm K2 Plus bed)
+SPLIT_X = 285.0      # halves split here (each ~285 mm, fits the 350 mm K2 Plus bed)
 JOINT = 20.0         # solid rib across the split; the joiner sleeve sits here
 FIN = 1.2            # snap-off fin thickness under the lip
 FIN_GAP = 0.3        # air gap between fin and lip (like a support z-gap)
@@ -140,10 +144,12 @@ side = fillet_polygon([(0, 0), (0, FRONT_H), (SLOPE_D, H), (DEPTH, H), (DEPTH, 0
 side_in = unary_union([
     side.buffer(-T, join_style=2),
     box(DEPTH - T, -50, 200, H - LIP),                             # open back below the lip
-    box(T, -50, 200, T + 0.5),                                     # open bottom
+    box(BOT_LIP, -50, 200, T + 0.5),                               # open bottom behind the bottom lip
 ])
 
 shell = (prism_front(front) ^ prism_side(side)) - (prism_front(front_in) ^ prism_side(side_in))
+# curved bottom-left corner wall: keep only the front CURVE_D mm of it
+shell = shell - m3d.Manifold.cube((LEFT_OPEN_W + 1, 200, LEFT_OPEN_H + 1)).translate((-1, CURVE_D, -1))
 
 if not FRAME:
     export(finish(shell), "cover.stl")
@@ -182,9 +188,10 @@ for x0, x1 in win_x:
 # 3) right wall window: pointed (45 deg) towards the back, so it needs no bridge when printed
 #    front-down. In-plane distance along the slanted wall = z * sec(wall angle).
 sec = math.hypot(1, slope_k)
-y_lo, y_hi, zc = W, DEPTH - W, 50.0
+y_lo, y_hi = W, DEPTH - W
 dz = (y_hi - y_lo) / sec
-gable = Polygon([(y_lo, zc - dz), (y_hi, zc), (y_lo, zc + dz)])
+gable = unary_union([Polygon([(y_lo, zc - dz), (y_hi, zc), (y_lo, zc + dz)])
+                     for zc in np.arange(W + dz, H - 35, 2 * dz + RIB)])   # stacked pointed windows
 strip = Polygon([(xr(-5) - 8, -5), (xr(-5) + 12, -5), (xr(H - 35) + 12, H - 35), (xr(H - 35) - 8, H - 35)])
 win = win + (prism_side(side.buffer(-W, join_style=2).intersection(gable)) ^ prism_front(strip))
 
@@ -220,8 +227,11 @@ export(left, "cover_frame_left.stl")
 export(right, "cover_frame_right.stl")
 export(jn, "cover_frame_joiner.stl")
 
-lb, rb, jb = left.bounding_box(), right.bounding_box(), jn.bounding_box()
-plate = (to_bed(left, (10, 10)) + to_bed(right, (10, 10 + (lb[4] - lb[1]) + 10))
-         + to_bed(jn, (10 + max(lb[3] - lb[0], rb[3] - rb[0]) + 10, 10)))
-pt = export(plate, "cover_frame_plate_k2plus.stl")
-assert pt.bounds[1][0] <= 350 and pt.bounds[1][1] <= 350 and pt.bounds[1][2] <= 350, "does not fit K2 Plus"
+# two plates (each half is ~285 x 195 on the bed); joiner lies beside the left half, turned 90 deg
+jn_flat = jn.rotate((0, 0, 90))
+lb = left.bounding_box()
+plates = {"cover_frame_plate1_left_k2plus.stl": to_bed(left, (10, 10)) + to_bed(jn_flat, (10, 10 + (lb[4] - lb[1]) + 10)),
+          "cover_frame_plate2_right_k2plus.stl": to_bed(right, (10, 10))}
+for name, p in plates.items():
+    pt = export(p, name)
+    assert (pt.bounds[1] <= 350).all(), f"{name} does not fit the K2 Plus"

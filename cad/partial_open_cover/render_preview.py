@@ -1,6 +1,8 @@
 import trimesh, numpy as np, matplotlib
 matplotlib.use("Agg"); import matplotlib.pyplot as plt
-m = trimesh.load("cover.stl"); V = m.vertices - m.bounds.mean(0); F = m.faces
+import sys
+SRC = sys.argv[1] if len(sys.argv) > 1 else "cover.stl"
+m = trimesh.load(SRC); V = m.vertices - m.bounds.mean(0); F = m.faces
 def render(az, el, W=700, Hh=450):
     a, e = np.radians(az), np.radians(el)
     fwd = np.array([np.cos(e)*np.sin(a), -np.cos(e)*np.cos(a), np.sin(e)])  # camera->origin dir reversed
@@ -28,4 +30,4 @@ views = [(-35, 25, "3/4 view (front, from right)"), (35, 25, "3/4 view (front, f
 fig, axs = plt.subplots(2, 3, figsize=(18, 8))
 for ax, (az, el, t) in zip(axs.flat, views):
     ax.imshow(render(az, el)); ax.set_title(t); ax.axis("off")
-plt.tight_layout(); plt.savefig("cover_preview.png", dpi=100)
+plt.tight_layout(); plt.savefig(SRC.replace(".stl", "_preview.png"), dpi=100)

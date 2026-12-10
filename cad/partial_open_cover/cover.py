@@ -1,9 +1,13 @@
 """Partially-open cover, generated from hand sketches (front / left / right views).
 
 Axes: X = width (left -> right), Y = depth (front face y=0 -> back y=63), Z = height.
-Run:  python3 cover.py   ->  cover.stl
+Run:  python3 cover.py          ->  cover.stl        (solid cover)
+      python3 cover.py --frame  ->  cover_frame.stl  (skeleton for test fitting:
+                                     panels opened up, FRAME_W rim kept on every
+                                     edge, bend and corner)
 """
 import math
+import sys
 import numpy as np
 import manifold3d as m3d
 import trimesh
@@ -26,6 +30,8 @@ BOT_W = 520.0      # overall bottom width (90 + 430)
 LEFT_OPEN_H = 70.0 # left end: closed (curved corner wall) up to this height, open above
 LEFT_OPEN_W = 90.0 # curved bottom-left corner runs this far along the bottom
 SEG = 48           # arc resolution
+FRAME_W = 10.0     # rim width left around each window in the skeleton
+FRAME = "--frame" in sys.argv
 
 
 def fillet_polygon(pts, radii, seg=SEG):
@@ -105,6 +111,23 @@ body = prism_front(front) ^ prism_side(side)
 cavity = prism_front(front_in) ^ prism_side(side_in)
 shell = body - cavity
 
+if FRAME:
+    W = FRAME_W
+    # front face window: inset from the outline, stops W below the front bend
+    bend_lo = FRONT_H - 18 / math.tan((math.pi - math.atan2(RISE, SLOPE_D)) / 2)
+    fw = front.buffer(-W, join_style=2).intersection(box(-50, W, 600, bend_lo - W))
+    win = prism_front(fw, -5, 10)
+    # slope window: band around the sloped face, kept W clear of both bends
+    p0 = np.array([0, FRONT_H]); p1 = np.array([SLOPE_D, H])
+    L = np.linalg.norm(p1 - p0); u = (p1 - p0) / L; nrm = np.array([-u[1], u[0]])
+    a, b = 7 + W, L - 3 - W
+    band = Polygon([p0 + u * a - nrm * 5, p0 + u * b - nrm * 5, p0 + u * b + nrm * 5, p0 + u * a + nrm * 5])
+    win = win + prism_side(band, W, TOP_W - 30 - W)
+    # right wall window: profile inset by W, only in a strip around the slanted wall
+    strip = Polygon([(xr(-5) - 8, -5), (xr(-5) + 12, -5), (xr(H - 35) + 12, H - 35), (xr(H - 35) - 8, H - 35)])
+    win = win + (prism_side(side.buffer(-W, join_style=2)) ^ prism_front(strip))
+    shell = shell - win
+
 # Slope the top along the length: lift everything above the front face by
 # d(x) = (H_LEFT - H) * (1 - x / TOP_W), blending in over BLEND mm above FRONT_H
 # so the 90 mm front face, the lip length and the right end stay unchanged.
@@ -117,6 +140,6 @@ shell = shell.refine_to_length(8.0).warp(lift)
 
 mesh = shell.to_mesh()
 tm = trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts))
-tm.export("cover.stl")
+tm.export("cover_frame.stl" if FRAME else "cover.stl")
 print("watertight:", tm.is_watertight, "volume cm3: %.1f" % (tm.volume / 1000),
       "bbox:", np.round(tm.bounds, 2).tolist())

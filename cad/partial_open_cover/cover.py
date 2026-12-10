@@ -14,7 +14,9 @@ from shapely.ops import unary_union
 T = 2.0            # wall thickness
 FRONT_H = 90.0     # vertical front face height
 RISE = 40.0        # height gained by the sloped front-top (not dimensioned in sketch)
-H = FRONT_H + RISE # overall height
+H = FRONT_H + RISE # height at the right end of the top (130)
+H_LEFT = 145.0     # height at the left end; top slopes down to H at x = TOP_W
+BLEND = 20.0       # zone above the front face that stretches to make the slope
 SLOPE_D = 45.0     # horizontal depth of the slope
 TOP_D = 18.0       # flat top depth
 DEPTH = SLOPE_D + TOP_D  # 63
@@ -102,6 +104,16 @@ side_in = unary_union([
 body = prism_front(front) ^ prism_side(side)
 cavity = prism_front(front_in) ^ prism_side(side_in)
 shell = body - cavity
+
+# Slope the top along the length: lift everything above the front face by
+# d(x) = (H_LEFT - H) * (1 - x / TOP_W), blending in over BLEND mm above FRONT_H
+# so the 90 mm front face, the lip length and the right end stay unchanged.
+def lift(v):
+    x, z = v[0], v[2]
+    d = (H_LEFT - H) * max(0.0, 1.0 - x / TOP_W)
+    s = min(max((z - FRONT_H) / BLEND, 0.0), 1.0)
+    return (v[0], v[1], z + d * s)
+shell = shell.refine_to_length(8.0).warp(lift)
 
 mesh = shell.to_mesh()
 tm = trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts))

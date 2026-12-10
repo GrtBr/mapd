@@ -26,7 +26,7 @@ def render(az, el, W=700, Hh=450):
         sub[upd] = zz[upd]; img[y0:y1, x0:x1][upd] = np.array([0.25,0.45,0.95])*c
     return img
 views = [(-35, 25, "3/4 view (front, from right)"), (35, 25, "3/4 view (front, from left)"), (200, 30, "Back (open) - shows inside"),
-         (-70, 15, "Left end (open above 70 mm)"), (0, 0, "Front view"), (90, 0, "Right side view")]
+         (-70, 15, "Left end"), (0, 0, "Front view"), (90, 0, "Right side view")]
 fig, axs = plt.subplots(2, 3, figsize=(18, 8))
 for ax, (az, el, t) in zip(axs.flat, views):
     ax.imshow(render(az, el)); ax.set_title(t); ax.axis("off")

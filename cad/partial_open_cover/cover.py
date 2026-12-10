@@ -40,6 +40,7 @@ TOP_W = 480.0        # top length (left edge -> start of right slope)
 BOT_W = 570.0        # overall length at the bottom (90 + 480)
 LEFT_OPEN_H = 70.0   # left end: closed (curved corner wall) up to this height, open above
 LEFT_OPEN_W = 90.0   # curved bottom-left corner runs this far along the bottom
+END_CAP_DROP = 13.0  # left end closed from this far below the front-face top, up to the top
 CURVE_D = 30.0       # curved bottom-left corner wall only reaches this far back from the front
 BOT_LIP = 20.0       # inward lip along the bottom edge of the front face
 BEND_R = 6.0 if FRAME else 18.0  # front-face -> slope bend (small on the frame: it sits on the bed)
@@ -134,7 +135,7 @@ slope_k = (BOT_W - TOP_W) / H                     # dx per dz of the right wall
 xr = lambda z: BOT_W - slope_k * z - T * math.hypot(1, slope_k) - 0.01
 front_in = unary_union([
     front.buffer(-T, join_style=2),
-    box(-50, LEFT_OPEN_H, 50, 300),                                # left end open above 70
+    box(-50, LEFT_OPEN_H, 50, FRONT_H - END_CAP_DROP),             # left end open from 70 up to the end cap
     Polygon([(LEFT_OPEN_W, -50), (LEFT_OPEN_W, T + 0.5), (xr(T + 0.5), T + 0.5), (xr(-50), -50)]),
 ])
 

@@ -11,6 +11,9 @@ Run:
         cover_frame_joiner.stl     sleeve that joins the halves, standing on end
         cover_frame_plate1_left_k2plus.stl   plate 1: left half + joiner (350 x 350)
         cover_frame_plate2_right_k2plus.stl  plate 2: right half
+  python3 cover.py --tseam   -> T-strip seam for a 10 mm butt-joint gap:
+        cover_tseam.stl            in place (for viewing)
+        cover_tseam_print.stl      standing on end, print orientation
 """
 import math
 import sys
@@ -53,6 +56,11 @@ FRAME_W = 10.0       # rim width around windows
 RIB = 8.0            # rib between slope windows (keeps every bridge < 40 mm)
 MAX_WIN = 38.0       # widest slope window = longest bridge
 SPLIT_X = 285.0      # halves split here (each ~285 mm, fits the 350 mm K2 Plus bed)
+
+# T-strip seam (python3 cover.py --tseam): covers a straight butt joint with a 10 mm gap
+SEAM_X = SPLIT_X     # centre of the joint
+SEAM_W = 30.0        # cap width (10 mm overlap onto each half)
+SEAM_STEM = 10.0     # stem width = gap between the halves
 JOINT = 20.0         # solid rib across the split; the joiner sleeve sits here
 FIN = 1.2            # snap-off fin thickness under the lip
 FIN_GAP = 0.3        # air gap between fin and lip (like a support z-gap)
@@ -85,6 +93,7 @@ def fillet_polygon(pts, radii, seg=SEG):
 
 def to_cs(poly):
     polys = [poly] if poly.geom_type == "Polygon" else list(poly.geoms)
+    polys = [p for p in polys if p.geom_type == "Polygon" and p.area > 1e-6]   # drop stray lines/points
     loops = []
     for p in polys:
         p = orient(p, 1.0)
@@ -172,6 +181,29 @@ g = GUSSET
 gus2d = Polygon([(DEPTH - T + 0.5, H - T + 0.5), (DEPTH - T - g, H - T + 0.5), (DEPTH - T + 0.5, H - T - g)])
 shell = shell + m3d.Manifold.batch_boolean(
     [prism_side(gus2d, (a + b) / 2 - T / 2, (a + b) / 2 + T / 2) for a, b in win_x], m3d.OpType.Add)
+
+if "--tseam" in sys.argv:
+    # T-strip seam for a straight butt joint with a 10 mm gap at SEAM_X:
+    #   stem  SEAM_STEM wide, the cover's own wall section, fills the gap (flush inside and outside)
+    #   cap   SEAM_W wide, T thick, lies on the outside of front face, slope and top
+    #         (not under the bottom lip, not behind the rear lip, so mounting faces stay clear)
+    x0 = SEAM_X - SEAM_W / 2
+    cap2d = side.buffer(T, join_style=1).difference(side).intersection(box(-T - 1, 0, DEPTH, H + T + 1))
+    seam = prism_side(cap2d, x0, x0 + SEAM_W)
+    # stem: wall section, built in 0.5 mm layers measured in from the outside, each starting 0.5 mm
+    # later along x -> its lower end is a 45 deg staircase, so it prints standing on end without support
+    xs = SEAM_X - SEAM_STEM / 2
+    for k in range(4):
+        layer = side.buffer(-0.5 * k, join_style=2)
+        if k < 3:
+            layer = layer.difference(side.buffer(-0.5 * (k + 1), join_style=2))
+        seam = seam + (shell ^ prism_side(layer, xs + 0.5 * k, xs + SEAM_STEM))
+    seam = finish(seam)
+    export(seam, "cover_tseam.stl")
+    ON_END = [[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]]       # (x,y,z) -> (y, z, x): standing on its end
+    p = seam.transform(ON_END); b = p.bounding_box()
+    export(p.translate((-b[0], -b[1], -b[2])), "cover_tseam_print.stl")
+    sys.exit()
 
 if not FRAME:
     export(finish(shell), "cover.stl")

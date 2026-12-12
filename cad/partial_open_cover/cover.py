@@ -205,16 +205,15 @@ if "--tseam" in sys.argv:
             + prism_side(caps(SEAM_LEAD), x1 - 1, x1))
     # stem across the walls + clearance (bridges between the two caps when printed on end)
     stem_clip = (box(-T - 5, 0, DEPTH, H + T + 5)
-                 .difference(box(T + C + 0.01, -5, 200, T + C + 0.01))             # not the open bottom
-                 .difference(box(DEPTH - T - C - 0.01, -5, 200, H - T - C - 0.01)))  # not the open back
+                 .difference(box(T + C + 0.1, -5, 200, T + C + 0.1))               # not the open bottom
+                 .difference(box(DEPTH - T - C - 0.1, -5, 200, H - T - C - 0.1)))  # not the open back
     seam = seam + prism_side(band(C + 0.05, -T - C - 0.05).intersection(stem_clip), xs, xe)  # overlaps caps slightly
-    # stem across the lips: they hang free of the caps, so they taper at 45 deg (0.5 mm steps)
-    # from the wall they hang from -> no support needed
+    # stem across the rear lip: it hangs free of the caps, so it tapers at 45 deg (0.5 mm steps)
+    # from the top -> no support needed. (No filler under the bottom lip.)
     for j in range(int(SEAM_STEM / 0.5)):
         lo = xs + 0.5 * j
-        bl = box(0.5 * j, 0, 0.5 * (j + 1), T)                                    # bottom lip, from the front
         rl = box(DEPTH - T, H - T - 0.5 * (j + 1), DEPTH, H - T - 0.5 * j)        # rear lip, from the top
-        seam = seam + prism_side(bl.union(rl), lo, xe)
+        seam = seam + prism_side(rl, lo, xe)
     seam = finish(seam)
     export(seam, "cover_tseam.stl")
     ON_END = [[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]]       # (x,y,z) -> (y, z, x): standing on its end

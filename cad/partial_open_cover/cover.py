@@ -11,7 +11,7 @@ Run:
         cover_frame_joiner.stl     sleeve that joins the halves, standing on end
         cover_frame_plate1_left_k2plus.stl   plate 1: left half + joiner (350 x 350)
         cover_frame_plate2_right_k2plus.stl  plate 2: right half
-  python3 cover.py --tseam   -> T-strip seam for a 10 mm butt-joint gap:
+  python3 cover.py --tseam   -> U-channel T-seam for a 10 mm butt-joint gap:
         cover_tseam.stl            in place (for viewing)
         cover_tseam_print.stl      standing on end, print orientation
 """
@@ -61,6 +61,8 @@ SPLIT_X = 285.0      # halves split here (each ~285 mm, fits the 350 mm K2 Plus 
 SEAM_X = SPLIT_X     # centre of the joint
 SEAM_W = 30.0        # cap width (10 mm overlap onto each half)
 SEAM_STEM = 10.0     # stem width = gap between the halves
+SEAM_FIT = 0.2       # clearance each side of the wall in the U-channel slot
+SEAM_LEAD = 0.5      # slot mouth opened this much over the last 1 mm (lead-in)
 JOINT = 20.0         # solid rib across the split; the joiner sleeve sits here
 FIN = 1.2            # snap-off fin thickness under the lip
 FIN_GAP = 0.3        # air gap between fin and lip (like a support z-gap)
@@ -183,21 +185,36 @@ shell = shell + m3d.Manifold.batch_boolean(
     [prism_side(gus2d, (a + b) / 2 - T / 2, (a + b) / 2 + T / 2) for a, b in win_x], m3d.OpType.Add)
 
 if "--tseam" in sys.argv:
-    # T-strip seam for a straight butt joint with a 10 mm gap at SEAM_X:
-    #   stem  SEAM_STEM wide, the cover's own wall section, fills the gap (flush inside and outside)
-    #   cap   SEAM_W wide, T thick, lies on the outside of front face, slope and top
-    #         (not under the bottom lip, not behind the rear lip, so mounting faces stay clear)
-    x0 = SEAM_X - SEAM_W / 2
-    cap2d = side.buffer(T, join_style=1).difference(side).intersection(box(-T - 1, 0, DEPTH, H + T + 1))
-    seam = prism_side(cap2d, x0, x0 + SEAM_W)
-    # stem: wall section, built in 0.5 mm layers measured in from the outside, each starting 0.5 mm
-    # later along x -> its lower end is a 45 deg staircase, so it prints standing on end without support
-    xs = SEAM_X - SEAM_STEM / 2
-    for k in range(4):
-        layer = side.buffer(-0.5 * k, join_style=2)
-        if k < 3:
-            layer = layer.difference(side.buffer(-0.5 * (k + 1), join_style=2))
-        seam = seam + (shell ^ prism_side(layer, xs + 0.5 * k, xs + SEAM_STEM))
+    # U-channel T-seam for a straight butt joint with a SEAM_STEM gap at SEAM_X.
+    # Each cover half's edge slides into a slot between an outer and an inner cap:
+    #   outer cap  SEAM_W wide, T thick, outside of front face, slope and top
+    #   inner cap  SEAM_W wide, T thick, inside of front face, slope and top
+    #   slot       wall T + SEAM_FIT clearance each side; mouths opened SEAM_LEAD for 1 mm (lead-in)
+    #   stem       SEAM_STEM wide, fills the gap between the halves (also across both lips)
+    # Neither cap goes under the bottom lip or behind/inside the rear lip, so mounting faces stay clear.
+    C = SEAM_FIT
+    x0, x1 = SEAM_X - SEAM_W / 2, SEAM_X + SEAM_W / 2
+    xs, xe = SEAM_X - SEAM_STEM / 2, SEAM_X + SEAM_STEM / 2
+    clip_out = box(-T - 5, 0, DEPTH, H + T + 5)
+    clip_in = box(-T - 5, 2 * T + C + 0.01, DEPTH - 2 * T - C - 0.01, H + T + 5)
+    band = lambda a, b: side.buffer(a, join_style=1).difference(side.buffer(b, join_style=1))
+    def caps(lead):
+        return (band(C + T, C + lead).intersection(clip_out)
+                .union(band(-T - C - lead, -2 * T - C).intersection(clip_in)))
+    seam = (prism_side(caps(SEAM_LEAD), x0, x0 + 1) + prism_side(caps(0), x0 + 1, x1 - 1)
+            + prism_side(caps(SEAM_LEAD), x1 - 1, x1))
+    # stem across the walls + clearance (bridges between the two caps when printed on end)
+    stem_clip = (box(-T - 5, 0, DEPTH, H + T + 5)
+                 .difference(box(T + C + 0.01, -5, 200, T + C + 0.01))             # not the open bottom
+                 .difference(box(DEPTH - T - C - 0.01, -5, 200, H - T - C - 0.01)))  # not the open back
+    seam = seam + prism_side(band(C + 0.05, -T - C - 0.05).intersection(stem_clip), xs, xe)  # overlaps caps slightly
+    # stem across the lips: they hang free of the caps, so they taper at 45 deg (0.5 mm steps)
+    # from the wall they hang from -> no support needed
+    for j in range(int(SEAM_STEM / 0.5)):
+        lo = xs + 0.5 * j
+        bl = box(0.5 * j, 0, 0.5 * (j + 1), T)                                    # bottom lip, from the front
+        rl = box(DEPTH - T, H - T - 0.5 * (j + 1), DEPTH, H - T - 0.5 * j)        # rear lip, from the top
+        seam = seam + prism_side(bl.union(rl), lo, xe)
     seam = finish(seam)
     export(seam, "cover_tseam.stl")
     ON_END = [[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]]       # (x,y,z) -> (y, z, x): standing on its end
